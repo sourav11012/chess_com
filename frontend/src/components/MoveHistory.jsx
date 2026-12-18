@@ -1,77 +1,71 @@
-import React, { useRef, useEffect } from "react";
+import { useEffect, useRef } from "react";
+import { ListOrdered } from "lucide-react";
+import { moveKey } from "../utils/chess";
+import MoveBadge from "./MoveBadge";
 
-const MoveHistory = ({
-  moveHistory,
-  currentMoveIndex,
-  onSelectMove,
-}) => {
-  // Convert move objects into readable text (e.g., "1. e4", "1... c5")
-  const formattedMoves = [];
+export default function MoveHistory({ gameTitle, moveHistory, currentMoveIndex, onSelectMove, disabled, reviews = {} }) {
   const scrollRef = useRef(null);
-    useEffect(() => {
-    if (scrollRef.current) {
-      scrollRef.current.scrollTop = scrollRef.current.scrollHeight;
-    }
-  }, [moveHistory, currentMoveIndex]);
-  for (let i = 0; i < moveHistory.length; i += 2) {
-    const turn = i / 2 + 1;
-    const white = moveHistory[i]?.san || "";
-    const black = moveHistory[i + 1]?.san || "";
-    formattedMoves.push({ turn, white, black });
+  useEffect(() => {
+    const list = scrollRef.current;
+    const active = list?.querySelector('[aria-current="step"]');
+    if (!active) return;
+    const bounds = list.getBoundingClientRect(), target = active.getBoundingClientRect();
+    const top = bounds.top + (list.querySelector("thead")?.getBoundingClientRect().height || 0);
+    if (target.top < top) list.scrollTop += target.top - top;
+    else if (target.bottom > bounds.bottom) list.scrollTop += target.bottom - bounds.bottom;
+  }, [currentMoveIndex]);
+  const rows = [];
+  for (let index = 0; index < moveHistory.length; index++) {
+    const move = moveHistory[index];
+    const number = Number(move.before.split(" ")[5]);
+    let row = rows[rows.length - 1];
+    if (!row || row.number !== number) { row = { number }; rows.push(row); }
+    row[move.color] = { san: move.san, index, move };
   }
-
-  return (
-    <div className="bg-slate-800 rounded-2xl shadow-2xl p-6 h-full overflow-y-auto">
-      <h2 className="text-xl font-bold text-white mb-4">Move History</h2>
-        <div ref={scrollRef} className="w-full max-w-[350px] lg:max-w-full h-64 overflow-y-auto">
-{formattedMoves.length === 0 ? (
-        <div className="text-gray-400 text-sm text-center py-4">
-          No moves yet
-        </div>
-      ) : (
-        <table className="w-full text-gray-300 text-sm">
-          <thead>
-            <tr className="text-left text-gray-500">
-              <th className="py-1">#</th>
-              <th className="py-1">White</th>
-              <th className="py-1">Black</th>
-            </tr>
-          </thead>
-          <tbody>
-            {formattedMoves.map((move, index) => (
-              <tr key={index}>
-                <td className="py-1 pr-2 text-gray-400">{move.turn}.</td>
-
-                {/* White move */}
-                <td
-                  className={`
-                    py-1 cursor-pointer rounded
-                    ${currentMoveIndex === index * 2 ? "bg-blue-600 text-white" : "hover:bg-slate-700"}
-                  `}
-                  onClick={() => onSelectMove(index * 2)}
-                >
-                  {move.white}
-                </td>
-
-                {/* Black move */}
-                <td
-                  className={`
-                    py-1 cursor-pointer rounded
-                    ${currentMoveIndex === index * 2 + 1 ? "bg-blue-600 text-white" : "hover:bg-slate-700"}
-                  `}
-                  onClick={() => onSelectMove(index * 2 + 1)}
-                >
-                  {move.black}
-                </td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      )}
-        </div>
-      
+  return <section className="panel moves-panel">
+    <div className="panel-heading">
+      <div>
+        <h2>
+          <ListOrdered size={17} />
+          Game moves
+        </h2>
+        <p className="move-game-title" title={gameTitle}>{gameTitle || "Free analysis"}</p>
+      </div>
+      <span className="badge neutral">
+        {moveHistory.length}
+        {' '}
+        half-moves
+      </span>
     </div>
-  );
-};
-
-export default MoveHistory;
+    <div className="move-table" ref={scrollRef}>
+      {!rows.length ? <p className="empty-state">
+        Your moves will appear here.
+        <br />
+        Play on the board or import a game.
+      </p> : <table>
+        <thead>
+          <tr>
+            <th scope="col">Move</th>
+            <th scope="col">White</th>
+            <th scope="col">Black</th>
+          </tr>
+        </thead>
+        <tbody>
+          {rows.map(row => <tr key={row.number}>
+            <td className="move-number">
+              {row.number}
+              .
+            </td>
+            {["w", "b"].map(color => <td key={color}>
+              {row[color] && <button disabled={disabled} aria-current={currentMoveIndex === row[color].index ? "step" : undefined} onClick={() => onSelectMove(row[color].index)}>
+                <span>{row[color].san}</span>
+                <MoveBadge compact review={reviews[moveKey(row[color].move)]} />
+              </button>}
+            </td>)}
+          </tr>)}
+        </tbody>
+      </table>}
+    </div>
+    <div className="panel-footer">{disabled ? "Moves hidden while you practice" : "Click any move to explore that position"}</div>
+  </section>;
+}

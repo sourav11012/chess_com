@@ -1,7 +1,7 @@
-FROM node:18
+FROM node:22-bookworm-slim
 
 # Install pnpm globally
-RUN npm install -g pnpm
+RUN npm install -g pnpm@10.23.0
 
 WORKDIR /app
 
@@ -9,7 +9,7 @@ WORKDIR /app
 COPY package.json pnpm-lock.yaml ./
 
 # Install dependencies using pnpm
-RUN pnpm install
+RUN pnpm install --frozen-lockfile
 
 # Copy the rest of the app
 COPY . .

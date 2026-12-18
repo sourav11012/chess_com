@@ -1,32 +1,15 @@
 const stockfish = require("./StockfishManager");
 
-function startEvalStream(moves, res) {
-  stockfish.streamEvaluationFromMoves({
-    moves,
-    targetDepth: 20, // you can tweak this
-
-    onUpdate: (data) => {
-      res.write(`data: ${JSON.stringify(data)}\n\n`);
-    },
-
-    onDone: ({ bestMove, ponder, pvLine }) => {
-      res.write(
-        `event: bestmove\ndata: ${JSON.stringify({
-          bestMove,
-          ponder,
-          pvLine,
-        })}\n\n`
-      );
-      res.end();
-    },
-  });
-
-  // If client disconnects early, stop engine search
-  res.on("close", () => {
-    try {
-      stockfish.sendCommand && stockfish.sendCommand("stop");
-    } catch (_) {}
-  });
+function startEvalStream(fen, res, multiPV = 3) {
+  const controller = new AbortController();
+  res.on("close", () => controller.abort());
+  const write = (event, data) => {
+    if (!res.destroyed && !res.writableEnded) res.write(`${event ? `event: ${event}\n` : ""}data: ${JSON.stringify(data)}\n\n`);
+  };
+  stockfish.analyze(fen, { multiPV }, data => write(null, data), controller.signal)
+    .then(result => write("bestmove", result))
+    .catch(error => { if (!controller.signal.aborted) write("engine-error", { error: error.message }); })
+    .finally(() => { if (!res.destroyed) res.end(); });
 }
 
 module.exports = { startEvalStream };

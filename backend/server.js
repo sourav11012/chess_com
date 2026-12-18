@@ -7,7 +7,7 @@ const app = express();
 const PORT = process.env.PORT || 3000;
 
 app.use(cors());
-app.use(express.json());
+app.use(express.json({ limit: "32kb" }));
 
 app.use("/api", analyzeRoutes);
 app.use("/api", evalRoutes);
@@ -22,13 +22,21 @@ app.get("/test-engine", async (req, res) => {
     res.json({
       isReady: stockfish.isReady,
       isAnalyzing: stockfish.isAnalyzing,
-      enginePath: stockfish.enginePath,
+      available: stockfish.isAvailable(),
     });
   } catch (err) {
     res.status(500).json({ error: err.message });
   }
 });
 
-app.listen(PORT, () => {
-  console.log(`Server is running on port ${PORT}`);
-});
+if (require.main === module) {
+  const server = app.listen(PORT, () => console.log(`Chess analysis server: http://localhost:${PORT}`));
+  const shutdown = () => {
+    require("./src/engine/StockfishManager").close();
+    server.close();
+  };
+  process.on("SIGTERM", shutdown);
+  process.on("SIGINT", shutdown);
+}
+
+module.exports = app;

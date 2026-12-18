@@ -6,7 +6,7 @@
   "scripts": {
     "start": "react-scripts start",
     "build": "react-scripts build",
-    "test": "react-scripts test",
+    "test": "react-scripts test --watchman=false",
     "eject": "react-scripts eject",
     "dev": "react-scripts start"
   },
@@ -23,6 +23,9 @@
     "autoprefixer": "10.4.22",
     "postcss": "8.5.6",
     "tailwindcss": "3.4.17"
+  },
+  "eslintConfig": {
+    "extends": ["react-app", "react-app/jest"]
   },
   "browserslist": {
     "production": [

@@ -1,250 +1,113 @@
-// src/hooks/useChessGame.js
 import { useState, useRef, useMemo, useCallback } from "react";
 import { Chess } from "chess.js";
+import { DEMO_PGN, parsePgnGames } from "../utils/chess";
 
-function fenToBoard(fen) {
-  const [placement] = fen.split(" ");
-  const rows = placement.split("/");
-  return rows.map((row) => {
-    const squares = [];
-    for (let char of row) {
-      if (!isNaN(char)) {
-        for (let i = 0; i < Number(char); i++) squares.push(null);
-      } else {
-        squares.push(char);
-      }
-    }
-    return squares;
-  });
+function savedGame() {
+  try {
+    const pgn = localStorage.getItem("chesslab.pgn");
+    if (pgn) return parsePgnGames(pgn)[0];
+  } catch { /* The app also works when browser storage is unavailable. */ }
+  return parsePgnGames(DEMO_PGN)[0];
 }
 
 export function useChessGame() {
-  const gameRef = useRef(new Chess());
-
+  const [originalGame, setOriginalGame] = useState(savedGame);
+  const gameRef = useRef(null);
+  if (!gameRef.current) gameRef.current = new Chess(originalGame.initialFen);
   const [fen, setFen] = useState(gameRef.current.fen());
-  const [selectedSquare, setSelectedSquare] = useState(null); // "e2"
-  const [legalMoves, setLegalMoves] = useState([]); // ["e4", "e3", ...]
-  const [moveHistory, setMoveHistory] = useState([]); // Chess.js move objects
+  const [selectedSquare, setSelectedSquare] = useState(null);
+  const [legalMoves, setLegalMoves] = useState([]);
+  const [moveHistory, setMoveHistory] = useState(originalGame.moves);
   const [currentMoveIndex, setCurrentMoveIndex] = useState(-1);
-  const [capturedWhite, setCapturedWhite] = useState([]);
-  const [capturedBlack, setCapturedBlack] = useState([]);
+  const [promotion, setPromotion] = useState(null);
 
-  const board = useMemo(() => fenToBoard(fen), [fen]);
-  const turn = gameRef.current.turn(); // "w" or "b"
-
-  const uciMovesString = useMemo(() => {
-    const verboseMoves = gameRef.current.history({ verbose: true });
-
-    const uciMoves = verboseMoves.map((m) =>
-      m.promotion ? `${m.from}${m.to}${m.promotion}` : `${m.from}${m.to}`
-    );
-
-    return uciMoves.join(",");
-  }, [fen]);
-
-  // Shared move application logic (click + drag)
-  const applyMove = useCallback(
-    (from, to) => {
-      const game = gameRef.current;
-      let move;
-
-      try {
-        move = game.move({ from, to, promotion: "q" });
-      } catch (err) {
-        console.error("Illegal move or internal error:", err);
-        return false;
-      }
-
-      if (!move) return false;
-
-      const newFen = game.fen();
-
-      if (move.captured) {
-        if (move.color === "w") {
-          setCapturedBlack((prev) => [...prev, move.captured]);
-        } else {
-          setCapturedWhite((prev) => [...prev, move.captured]);
-        }
-      }
-
-      setFen(newFen);
-
-      setMoveHistory((prev) => {
-        const trimmed = prev.slice(0, currentMoveIndex + 1);
-        const updated = [...trimmed, move];
-        setCurrentMoveIndex(updated.length - 1);
-        return updated;
-      });
-
-      setSelectedSquare(null);
-      setLegalMoves([]);
-
-      return true;
-    },
-    [currentMoveIndex]
-  );
-
-  // Click-to-move handler: works with algebraic squares now
-  const handleSquareClick = useCallback(
-    (square) => {
-      const game = gameRef.current;
-      const piece = game.get(square); // { type: 'p', color: 'w' } or null
-
-      if (selectedSquare) {
-        const isLegalDest = legalMoves.includes(square);
-
-        if (!isLegalDest) {
-          setSelectedSquare(null);
-          setLegalMoves([]);
-          return;
-        }
-
-        applyMove(selectedSquare, square);
-        return;
-      }
-
-      if (piece && piece.color === game.turn()) {
-        setSelectedSquare(square);
-        const moves = game.moves({ square, verbose: true });
-        setLegalMoves(moves.map((m) => m.to));
-      }
-    },
-    [selectedSquare, legalMoves, applyMove]
-  );
-
-  // Drag-and-drop handler: from/to are "e2", "e4"
-  const handleDragMove = useCallback(
-    (from, to) => {
-      applyMove(from, to);
-    },
-    [applyMove]
-  );
-
-  const goToMove = useCallback(
-    (index) => {
-      if (index < -1 || index >= moveHistory.length) return;
-
-      const newGame = new Chess();
-      const movesToApply = index >= 0 ? moveHistory.slice(0, index + 1) : [];
-
-      for (const m of movesToApply) {
-        newGame.move(m);
-      }
-
-      gameRef.current = newGame;
-      setFen(newGame.fen());
-      setCurrentMoveIndex(index);
-      setSelectedSquare(null);
-      setLegalMoves([]);
-
-      const newCapturedWhite = [];
-      const newCapturedBlack = [];
-      for (let i = 0; i <= index; i++) {
-        const m = moveHistory[i];
-        if (m?.captured) {
-          if (m.color === "w") newCapturedBlack.push(m.captured);
-          else newCapturedWhite.push(m.captured);
-        }
-      }
-      setCapturedWhite(newCapturedWhite);
-      setCapturedBlack(newCapturedBlack);
-    },
-    [moveHistory]
-  );
-
-  const resetBoard = useCallback(() => {
-    const newGame = new Chess();
-    gameRef.current = newGame;
-    setFen(newGame.fen());
-    setMoveHistory([]);
-    setCurrentMoveIndex(-1);
+  const clearSelection = useCallback(() => {
     setSelectedSquare(null);
     setLegalMoves([]);
-    setCapturedWhite([]);
-    setCapturedBlack([]);
+    setPromotion(null);
   }, []);
 
-  const goToPreviousMove = useCallback(() => {
-    if (currentMoveIndex < 0) return;
+  const goToMove = useCallback((index, history = moveHistory, initialFen = originalGame.initialFen) => {
+    if (index < -1 || index >= history.length) return;
+    const chess = new Chess(initialFen);
+    for (const move of history.slice(0, index + 1)) chess.move(move);
+    gameRef.current = chess;
+    setFen(chess.fen());
+    setCurrentMoveIndex(index);
+    clearSelection();
+  }, [moveHistory, originalGame.initialFen, clearSelection]);
 
-    const newIndex = currentMoveIndex - 1;
-    const newGame = new Chess();
-    const movesToApply =
-      newIndex >= 0 ? moveHistory.slice(0, newIndex + 1) : [];
+  const importGame = useCallback((game) => {
+    setOriginalGame(game);
+    setMoveHistory(game.moves);
+    goToMove(-1, game.moves, game.initialFen);
+    try { localStorage.setItem("chesslab.pgn", game.pgn); } catch { /* Storage is optional. */ }
+  }, [goToMove]);
 
-    for (const m of movesToApply) {
-      newGame.move(m);
+  const applyMove = useCallback((from, to, promoteTo) => {
+    const chess = gameRef.current;
+    const candidates = chess.moves({ square: from, verbose: true }).filter(move => move.to === to);
+    if (!candidates.length) return null;
+    if (candidates.some(move => move.promotion) && !promoteTo) {
+      setPromotion({ from, to, color: chess.turn() });
+      return null;
     }
-
-    gameRef.current = newGame;
-    setFen(newGame.fen());
-    setCurrentMoveIndex(newIndex);
-    setSelectedSquare(null);
-    setLegalMoves([]);
-
-    const newCapturedWhite = [];
-    const newCapturedBlack = [];
-    for (let i = 0; i <= newIndex; i++) {
-      const m = moveHistory[i];
-      if (m?.captured) {
-        if (m.color === "w") newCapturedBlack.push(m.captured);
-        else newCapturedWhite.push(m.captured);
-      }
+    let move;
+    try { move = chess.move({ from, to, promotion: promoteTo }); } catch { return null; }
+    const next = moveHistory[currentMoveIndex + 1];
+    if (!next || next.from !== move.from || next.to !== move.to || next.promotion !== move.promotion) {
+      setMoveHistory([...moveHistory.slice(0, currentMoveIndex + 1), move]);
     }
-    setCapturedWhite(newCapturedWhite);
-    setCapturedBlack(newCapturedBlack);
-  }, [currentMoveIndex, moveHistory]);
+    setCurrentMoveIndex(currentMoveIndex + 1);
+    setFen(chess.fen());
+    clearSelection();
+    return move;
+  }, [currentMoveIndex, moveHistory, clearSelection]);
 
-  const goToNextMove = useCallback(() => {
-    if (currentMoveIndex >= moveHistory.length - 1) return;
+  const handleSquareClick = useCallback((square, onMove = applyMove) => {
+    const chess = gameRef.current;
+    if (selectedSquare && legalMoves.includes(square)) return onMove(selectedSquare, square);
+    const piece = chess.get(square);
+    if (piece?.color === chess.turn() && selectedSquare !== square) {
+      setSelectedSquare(square);
+      setLegalMoves(chess.moves({ square, verbose: true }).map(move => move.to));
+    } else clearSelection();
+    return null;
+  }, [selectedSquare, legalMoves, applyMove, clearSelection]);
 
-    const newIndex = currentMoveIndex + 1;
-    const newGame = new Chess();
-    const movesToApply = moveHistory.slice(0, newIndex + 1);
+  const restoreGame = useCallback((index = currentMoveIndex) => {
+    setMoveHistory(originalGame.moves);
+    goToMove(Math.min(index, originalGame.moves.length - 1), originalGame.moves);
+  }, [originalGame.moves, currentMoveIndex, goToMove]);
 
-    for (const m of movesToApply) {
-      newGame.move(m);
+  const resetBoard = useCallback(() => {
+    const chess = new Chess();
+    const game = { headers: { White: "White", Black: "Black", Result: "*" }, initialFen: chess.fen(), moves: [], pgn: "" };
+    setOriginalGame(game);
+    setMoveHistory([]);
+    goToMove(-1, [], game.initialFen);
+    try { localStorage.removeItem("chesslab.pgn"); } catch { /* Storage is optional. */ }
+  }, [goToMove]);
+
+  const board = useMemo(() => new Chess(fen).board().map(row => row.map(piece => piece ? piece.color === "w" ? piece.type.toUpperCase() : piece.type : null)), [fen]);
+  const captured = useMemo(() => {
+    const white = [], black = [];
+    for (const move of moveHistory.slice(0, currentMoveIndex + 1)) {
+      if (move.captured) (move.color === "w" ? black : white).push(move.captured);
     }
-
-    gameRef.current = newGame;
-    setFen(newGame.fen());
-    setCurrentMoveIndex(newIndex);
-    setSelectedSquare(null);
-    setLegalMoves([]);
-
-    const newCapturedWhite = [];
-    const newCapturedBlack = [];
-    for (let i = 0; i <= newIndex; i++) {
-      const m = moveHistory[i];
-      if (m?.captured) {
-        if (m.color === "w") newCapturedBlack.push(m.captured);
-        else newCapturedWhite.push(m.captured);
-      }
-    }
-    setCapturedWhite(newCapturedWhite);
-    setCapturedBlack(newCapturedBlack);
-  }, [currentMoveIndex, moveHistory]);
-
-  const lastMove = moveHistory[currentMoveIndex] || null;
+    return { white, black };
+  }, [moveHistory, currentMoveIndex]);
+  const isVariation = moveHistory.length !== originalGame.moves.length || moveHistory.some((move, index) => move.san !== originalGame.moves[index]?.san);
 
   return {
-    board,
-    fen,
-    turn,
-    selectedSquare,
-    legalMoves,
-    moveHistory,
-    currentMoveIndex,
-    lastMove,
-    capturedWhite,
-    capturedBlack,
-    uciMovesString,
-
-    handleSquareClick, // square string
-    handleDragMove, // from, to (square strings)
-    resetBoard,
-    goToPreviousMove,
-    goToNextMove,
-    goToMove,
+    board, fen, turn: gameRef.current.turn(), selectedSquare, legalMoves,
+    moveHistory, currentMoveIndex, lastMove: moveHistory[currentMoveIndex] || null,
+    capturedWhite: captured.white, capturedBlack: captured.black,
+    originalGame, isVariation, promotion, clearSelection,
+    status: gameRef.current.isCheckmate() ? "Checkmate" : gameRef.current.isDraw() ? "Draw" : gameRef.current.isCheck() ? "Check" : null,
+    applyMove, handleSquareClick, handleDragMove: applyMove, importGame, restoreGame,
+    resetBoard, goToMove,
+    goToPreviousMove: () => goToMove(currentMoveIndex - 1),
+    goToNextMove: () => goToMove(currentMoveIndex + 1),
   };
 }

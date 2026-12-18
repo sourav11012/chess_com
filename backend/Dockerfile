@@ -1,4 +1,4 @@
-FROM node:18
+FROM node:22-bookworm-slim
 
 WORKDIR /app
 
@@ -7,8 +7,7 @@ RUN npm install
 
 COPY . .
 
-# Make Stockfish executable
-RUN chmod +x ./stockfish/stockfish
+RUN npm run setup-engine
 
 EXPOSE 3000
 

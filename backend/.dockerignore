@@ -1,0 +1,4 @@
+node_modules
+stockfish/stockfish
+.env
+.DS_Store

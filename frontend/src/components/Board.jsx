@@ -1,248 +1,130 @@
-// src/components/Board.jsx
-import React, { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
+import MoveBadge from "./MoveBadge";
 
-function squareFromIndex(row, col) {
-  const file = String.fromCharCode(97 + col); // a-h
-  const rank = 8 - row; // 8-1
-  return `${file}${rank}`;
-}
+const pieceNames = { p: "pawn", n: "knight", b: "bishop", r: "rook", q: "queen", k: "king" };
+const pieceImage = piece => `/pieces/${piece === piece.toUpperCase() ? "w" : "b"}${piece.toUpperCase()}.svg`;
 
-// Convert algebraic square → view row/col (for arrow drawing)
-function squareToViewCoords(square, isFlipped) {
-  const file = square.charCodeAt(0) - 97; // 0-7
-  const rank = parseInt(square[1], 10);   // 1-8
-  const modelRow = 8 - rank;              // 0-7
-  const modelCol = file;                  // 0-7
+export default function Board({ board, selectedSquare, legalMoves, lastMove, bestMove, isFlipped, onSquareClick, onDragEnd, disabled, arrows, drawArrows, onDrawArrow, moveReview }) {
+  const boardRef = useRef(null);
+  const dragRef = useRef(null);
+  const arrowRef = useRef(null);
+  const suppressClick = useRef(false);
+  const [drag, setDrag] = useState(null);
+  const [drawFrom, setDrawFrom] = useState(null);
+  const [preview, setPreview] = useState(null);
 
-  if (!isFlipped) {
-    return { row: modelRow, col: modelCol };
+  useEffect(() => {
+    arrowRef.current = null;
+    dragRef.current = null;
+    setDrag(null);
+    setDrawFrom(null);
+    setPreview(null);
+  }, [board, drawArrows, arrows]);
+
+  function squareAtPointer(event) {
+    const rect = boardRef.current.getBoundingClientRect();
+    const col = Math.floor((event.clientX - rect.left) / (rect.width / 8));
+    const row = Math.floor((event.clientY - rect.top) / (rect.height / 8));
+    if (col < 0 || col > 7 || row < 0 || row > 7) return null;
+    return `${"abcdefgh"[isFlipped ? 7 - col : col]}${isFlipped ? row + 1 : 8 - row}`;
   }
 
-  return {
-    row: 7 - modelRow,
-    col: 7 - modelCol,
-  };
-}
-
-function getPieceImage(piece) {
-  if (!piece) return null;
-  const color = piece === piece.toUpperCase() ? "w" : "b";
-  const type = piece.toUpperCase();
-  return `/pieces/${color}${type}.svg`;
-}
-
-const Board = ({
-  board,            // 8x8 array of 'p','P',null
-  selectedSquare,   // "e2"
-  legalMoves,       // ["e4","e3"...]
-  lastMove,         // { from: "e2", to: "e4", ... } or null
-  bestMove,         // "e2e4" or null
-  isFlipped,
-  onSquareClick,    // (square) => void
-  onDragEnd,        // (from, to) => void
-}) => {
-  const boardRef = useRef(null);
-  const [draggingPiece, setDraggingPiece] = useState(null); // 'P','p'
-  const [dragPos, setDragPos] = useState({ x: 0, y: 0 });
-  const [dragFrom, setDragFrom] = useState(null);           // "e2"
-
-  const handlePointerDown = (e, viewRow, viewCol, piece) => {
-    if (!piece) return;
-
-    const rect = boardRef.current.getBoundingClientRect();
-
-    // Convert view indices (UI) → model indices (board array)
-    const modelRow = isFlipped ? 7 - viewRow : viewRow;
-    const modelCol = isFlipped ? 7 - viewCol : viewCol;
-    const square = squareFromIndex(modelRow, modelCol);
-
-    setDragPos({
-      x: e.clientX - rect.left,
-      y: e.clientY - rect.top,
-    });
-
-    setDraggingPiece(piece);
-    setDragFrom(square);
-
-    // Prevent text selection / weird native drag
-    e.preventDefault();
-  };
-
-  const handlePointerMove = (e) => {
-    if (!draggingPiece) return;
-    const rect = boardRef.current.getBoundingClientRect();
-
-    setDragPos({
-      x: e.clientX - rect.left,
-      y: e.clientY - rect.top,
-    });
-  };
-
-  const handlePointerUp = (e) => {
-    if (!draggingPiece) return;
-
-    const rect = boardRef.current.getBoundingClientRect();
-    const x = e.clientX - rect.left;
-    const y = e.clientY - rect.top;
-    const squareSize = rect.width / 8;
-
-    let viewCol = Math.floor(x / squareSize);
-    let viewRow = Math.floor(y / squareSize);
-
-    if (viewCol < 0 || viewCol > 7 || viewRow < 0 || viewRow > 7) {
-      setDraggingPiece(null);
-      setDragFrom(null);
+  function pointerDown(event, square, piece) {
+    if (event.button === 2 || (event.button === 0 && (drawArrows || event.ctrlKey))) {
+      event.preventDefault();
+      arrowRef.current = { from: drawFrom || square };
+      setPreview({ from: drawFrom || square, to: square });
+      event.currentTarget.setPointerCapture(event.pointerId);
       return;
     }
-
-    // view → model
-    const modelRow = isFlipped ? 7 - viewRow : viewRow;
-    const modelCol = isFlipped ? 7 - viewCol : viewCol;
-    const dropSquare = squareFromIndex(modelRow, modelCol);
-
-    if (dragFrom && dropSquare && onDragEnd) {
-      onDragEnd(dragFrom, dropSquare);
+    if (disabled || !piece || event.button !== 0) return;
+    dragRef.current = { square, piece, x: event.clientX, y: event.clientY, moved: false };
+    event.currentTarget.setPointerCapture(event.pointerId);
+  }
+  function pointerMove(event) {
+    if (arrowRef.current) {
+      const to = squareAtPointer(event);
+      setPreview(to ? { from: arrowRef.current.from, to } : null);
+      return;
     }
+    const current = dragRef.current;
+    if (!current) return;
+    if (Math.hypot(event.clientX - current.x, event.clientY - current.y) < 5 && !current.moved) return;
+    current.moved = true;
+    const rect = boardRef.current.getBoundingClientRect();
+    setDrag({ ...current, x: event.clientX - rect.left, y: event.clientY - rect.top });
+  }
+  function pointerUp(event) {
+    if (arrowRef.current) {
+      const { from } = arrowRef.current;
+      const to = squareAtPointer(event);
+      if (to && from !== to) {
+        onDrawArrow(from, to);
+        suppressClick.current = event.button === 0;
+        setDrawFrom(null);
+      }
+      arrowRef.current = null;
+      setPreview(null);
+      return;
+    }
+    const current = dragRef.current;
+    if (!current) return;
+    if (current.moved) {
+      suppressClick.current = true;
+      const to = squareAtPointer(event);
+      if (to) onDragEnd(current.square, to);
+    }
+    dragRef.current = null;
+    setDrag(null);
+  }
+  function arrowCoords(square) {
+    const col = square.charCodeAt(0) - 97;
+    const row = 8 - Number(square[1]);
+    return { x: ((isFlipped ? 7 - col : col) + 0.5) * 100, y: ((isFlipped ? 7 - row : row) + 0.5) * 100 };
+  }
+  const arrow = bestMove && /^[a-h][1-8][a-h][1-8][qrbn]?$/.test(bestMove) ? { from: arrowCoords(bestMove.slice(0, 2)), to: arrowCoords(bestMove.slice(2, 4)) } : null;
 
-    setDraggingPiece(null);
-    setDragFrom(null);
-  };
+  function squareClick(square) {
+    if (suppressClick.current) { suppressClick.current = false; return; }
+    if (drawArrows) {
+      if (drawFrom) {
+        if (drawFrom !== square) onDrawArrow(drawFrom, square);
+        setDrawFrom(null);
+      } else setDrawFrom(square);
+    } else if (!disabled) onSquareClick(square);
+  }
 
-  const handleSquareClickInternal = (viewRow, viewCol) => {
-    const modelRow = isFlipped ? 7 - viewRow : viewRow;
-    const modelCol = isFlipped ? 7 - viewCol : viewCol;
-    const square = squareFromIndex(modelRow, modelCol);
-    onSquareClick && onSquareClick(square);
-  };
+  function annotationLine({ from, to }, isPreview = false) {
+    const start = arrowCoords(from), end = arrowCoords(to);
+    return <line key={`${from}${to}`} data-annotation={isPreview ? undefined : `${from}${to}`} x1={start.x} y1={start.y} x2={end.x} y2={end.y} stroke="#ef9d35" strokeWidth="14" opacity={isPreview ? 0.5 : 0.88} strokeLinecap="round" markerEnd="url(#annotation-head)" />;
+  }
 
   return (
-    <div
-      ref={boardRef}
-      className="relative aspect-square rounded-xl overflow-hidden shadow-xl"
-      onPointerMove={handlePointerMove}
-      onPointerUp={handlePointerUp}
-    >
-      {/* Board grid */}
-      {Array.from({ length: 8 }).map((_, viewRow) => {
-        const modelRow = isFlipped ? 7 - viewRow : viewRow;
-        const rowData = board[modelRow];
-
-        return (
-          <div key={viewRow} className="flex" style={{ height: "12.5%" }}>
-            {Array.from({ length: 8 }).map((__, viewCol) => {
-              const modelCol = isFlipped ? 7 - viewCol : viewCol;
-              const piece = rowData[modelCol];
-              const square = squareFromIndex(modelRow, modelCol);
-
-              const isLight = (viewRow + viewCol) % 2 === 0;
-              const isSelected = selectedSquare === square;
-              const isLegal = legalMoves.includes(square);
-              const isLastFrom = lastMove && square === lastMove.from;
-              const isLastTo = lastMove && square === lastMove.to;
-
-              return (
-                <div
-                  key={viewCol}
-                  onClick={() => handleSquareClickInternal(viewRow, viewCol)}
-                  onPointerDown={(e) =>
-                    handlePointerDown(e, viewRow, viewCol, piece)
-                  }
-                  className={`
-                    flex items-center justify-center cursor-pointer transition-all
-                    ${isLight ? "bg-[#EEEED2]" : "bg-[#769656]"}
-                    ${isSelected ? "ring-4 ring-blue-400 ring-inset" : ""}
-                    ${isLegal ? "ring-4 ring-yellow-300 ring-inset" : ""}
-                    ${
-                      isLastFrom || isLastTo
-                        ? "ring-4 ring-yellow-400 bg-yellow-400/80 ring-inset"
-                        : ""
-                    }
-                    hover:brightness-95
-                  `}
-                  style={{ width: "12.5%" }}
-                >
-                  {piece && (
-                    <img
-                      src={getPieceImage(piece)}
-                      alt={piece}
-                      className="w-14 h-14 select-none pointer-events-none"
-                      style={{
-                        opacity:
-                          draggingPiece === piece && dragFrom === square
-                            ? 0
-                            : 1,
-                      }}
-                    />
-                  )}
-                </div>
-              );
-            })}
-          </div>
-        );
+    <div ref={boardRef} className={`chess-board ${drawArrows ? "drawing-arrows" : ""}`} aria-label="Chess board" onContextMenu={event => event.preventDefault()} onPointerMove={pointerMove} onPointerUp={pointerUp} onPointerCancel={() => { dragRef.current = null; arrowRef.current = null; setDrag(null); setPreview(null); setDrawFrom(null); suppressClick.current = false; }}>
+      {Array.from({ length: 64 }, (_, index) => {
+        const row = Math.floor(index / 8), col = index % 8;
+        const modelRow = isFlipped ? 7 - row : row, modelCol = isFlipped ? 7 - col : col;
+        const square = `${"abcdefgh"[modelCol]}${8 - modelRow}`;
+        const piece = board[modelRow][modelCol];
+        const name = piece ? `${piece === piece.toUpperCase() ? "White" : "Black"} ${pieceNames[piece.toLowerCase()]}` : "empty";
+        return <button key={square} type="button" data-square={square} className={`board-square ${(row + col) % 2 === 0 ? "light" : "dark"} ${selectedSquare === square ? "selected" : ""} ${square === (drawFrom || preview?.from) ? "arrow-origin" : ""} ${lastMove && (lastMove.from === square || lastMove.to === square) ? "last-move" : ""}`} aria-label={`${square}, ${name}`} aria-pressed={drawArrows ? drawFrom === square : selectedSquare === square} disabled={disabled && !drawArrows} onPointerDown={event => pointerDown(event, square, piece)} onClick={() => squareClick(square)}>
+          {col === 0 && <span className="rank-coordinate">{8 - modelRow}</span>}
+          {row === 7 && <span className="file-coordinate">{"abcdefgh"[modelCol]}</span>}
+          {piece && <img className="board-piece" src={pieceImage(piece)} alt="" draggable={false} style={{ opacity: drag?.square === square ? 0 : 1 }} />}
+          {legalMoves.includes(square) && <span className={piece ? "legal-capture" : "legal-dot"} />}
+          {lastMove?.to === square && moveReview && <span className="board-move-rating"><MoveBadge compact review={moveReview} /></span>}
+        </button>;
       })}
-
-      {/* Dragging piece following cursor */}
-      {draggingPiece && (
-        <img
-          src={getPieceImage(draggingPiece)}
-          alt=""
-          className="w-14 h-14 pointer-events-none absolute"
-          style={{
-            left: dragPos.x - 32,
-            top: dragPos.y - 32,
-            zIndex: 50,
-            transition: "none",
-          }}
-        />
-      )}
-
-      {/* Best move arrow */}
-      {bestMove && bestMove.length >= 4 && (
-        <svg className="absolute top-0 left-0 w-full h-full pointer-events-none">
-          {(() => {
-            const from = bestMove.slice(0, 2);
-            const to = bestMove.slice(2, 4);
-
-            const fromPos = squareToViewCoords(from, isFlipped);
-            const toPos = squareToViewCoords(to, isFlipped);
-
-            const squareSize = 100 / 8;
-
-            const x1 = (fromPos.col + 0.5) * squareSize + "%";
-            const y1 = (fromPos.row + 0.5) * squareSize + "%";
-            const x2 = (toPos.col + 0.5) * squareSize + "%";
-            const y2 = (toPos.row + 0.5) * squareSize + "%";
-
-            return (
-              <line
-                x1={x1}
-                y1={y1}
-                x2={x2}
-                y2={y2}
-                stroke="rgba(0, 200, 0, 0.9)"
-                strokeWidth="5"
-                strokeLinecap="round"
-                markerEnd="url(#arrowhead)"
-              />
-            );
-          })()}
-
-          <defs>
-            <marker
-              id="arrowhead"
-              markerWidth="8"
-              markerHeight="8"
-              refX="2"
-              refY="2"
-              orient="auto"
-            >
-              <polygon points="0 0, 4 2, 0 4" fill="rgba(0, 200, 0, 0.9)" />
-            </marker>
-          </defs>
-        </svg>
-      )}
+      {drag && <img className="dragging-piece" src={pieceImage(drag.piece)} alt="" style={{ left: drag.x, top: drag.y }} />}
+      {arrow && <svg className="board-arrow" viewBox="0 0 800 800" aria-label="Best move arrow">
+        <defs><marker id="best-arrow" markerWidth="4" markerHeight="4" refX="2.8" refY="2" orient="auto"><path d="M0,0 L4,2 L0,4 Z" fill="#7560ce" /></marker></defs>
+        <line x1={arrow.from.x} y1={arrow.from.y} x2={arrow.to.x} y2={arrow.to.y} stroke="#7560ce" strokeWidth="14" opacity="0.85" strokeLinecap="round" markerEnd="url(#best-arrow)" />
+      </svg>}
+      {(arrows.length > 0 || (preview && preview.from !== preview.to)) && <svg className="board-arrow annotation-arrows" viewBox="0 0 800 800" role="img" aria-label="Your board arrows">
+        <defs><marker id="annotation-head" markerWidth="4" markerHeight="4" refX="2.8" refY="2" orient="auto"><path d="M0,0 L4,2 L0,4 Z" fill="#ef9d35" /></marker></defs>
+        {arrows.map(arrow => annotationLine(arrow))}
+        {preview && preview.from !== preview.to && annotationLine(preview, true)}
+      </svg>}
     </div>
   );
-};
-
-export default Board;
+}

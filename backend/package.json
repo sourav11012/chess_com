@@ -2,14 +2,18 @@
   "name": "chess_com",
   "version": "1.0.0",
   "description": "",
-  "main": "index.js",
+  "main": "server.js",
   "scripts": {
-    "test": "echo \"Error: no test specified\" && exit 1"
+    "start": "node server.js",
+    "test": "node --test test/*.test.js",
+    "setup-engine": "npm install --no-save --package-lock=false stockfish@17.1.0",
+    "test-engine": "node test-stockfish.js"
   },
   "keywords": [],
   "author": "",
   "license": "ISC",
   "dependencies": {
+    "chess.js": "1.4.0",
     "cors": "^2.8.5",
     "express": "^5.1.0"
   }
