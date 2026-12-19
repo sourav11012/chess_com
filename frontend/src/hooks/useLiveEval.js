@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { API_URL } from "../services/analysisService";
 import { positionEvaluation } from "../utils/chess";
 
@@ -9,10 +9,14 @@ function emptyResult(fen, multiPV, enabled) {
 export function useLiveEval(fen, enabled = true, multiPV = 3) {
   const [result, setResult] = useState(() => emptyResult(null, multiPV, false));
   const [retry, setRetry] = useState(0);
+  const cacheRef = useRef(new Map());
 
   useEffect(() => {
     setResult(prev => ({ ...emptyResult(fen, multiPV, enabled), evaluation: prev.evaluation }));
     if (!enabled || !fen) return;
+    const key = `${fen}|${multiPV}`;
+    const cached = cacheRef.current.get(key);
+    if (cached) { setResult(cached); return; }
     let es, active = true;
     const fail = message => {
       if (!active) return;
@@ -26,7 +30,9 @@ export function useLiveEval(fen, enabled = true, multiPV = 3) {
         try {
           const analysis = JSON.parse(event.data);
           // Keep the last score in White's perspective while the next position is pending.
-          setResult(prev => ({ ...prev, analysis, evaluation: analysis.scoreCp != null || analysis.mate != null ? positionEvaluation(analysis, fen.split(" ")[1]) : prev.evaluation, pvLine: analysis.pvLine || [], lines: analysis.lines || [] }));
+          const candidate = analysis.pvLine?.[0];
+          const bestMove = /^[a-h][1-8][a-h][1-8][qrbn]?$/.test(candidate) ? candidate : null;
+          setResult(prev => ({ ...prev, analysis, bestMove, evaluation: analysis.scoreCp != null || analysis.mate != null ? positionEvaluation(analysis, fen.split(" ")[1]) : prev.evaluation, pvLine: analysis.pvLine || [], lines: analysis.lines || [] }));
         } catch { fail("The engine returned an invalid response. Try again."); }
       };
       es.addEventListener("bestmove", event => {
@@ -36,7 +42,12 @@ export function useLiveEval(fen, enabled = true, multiPV = 3) {
           const bestMove = /^[a-h][1-8][a-h][1-8][qrbn]?$/.test(data.bestMove) ? data.bestMove : null;
           setResult(prev => {
             const analysis = { ...prev.analysis, ...data };
-            return { ...prev, analysis, evaluation: analysis.scoreCp != null || analysis.mate != null ? positionEvaluation(analysis, fen.split(" ")[1]) : prev.evaluation, bestMove, pvLine: data.pvLine || prev.pvLine, lines: data.lines || prev.lines, isStreaming: false };
+            const result = { ...prev, analysis, evaluation: analysis.scoreCp != null || analysis.mate != null ? positionEvaluation(analysis, fen.split(" ")[1]) : prev.evaluation, bestMove, pvLine: data.pvLine || prev.pvLine, lines: data.lines || prev.lines, isStreaming: false };
+            if (bestMove) {
+              cacheRef.current.set(key, result);
+              if (cacheRef.current.size > 64) cacheRef.current.delete(cacheRef.current.keys().next().value);
+            }
+            return result;
           });
           es.close();
         } catch { fail("The engine returned an invalid move. Try again."); }
@@ -50,5 +61,5 @@ export function useLiveEval(fen, enabled = true, multiPV = 3) {
   }, [fen, enabled, retry, multiPV]);
 
   const current = result.fen === fen && result.multiPV === multiPV && enabled ? result : emptyResult(fen, multiPV, enabled);
-  return { ...current, evaluation: result.evaluation, retryAnalysis: () => setRetry(value => value + 1) };
+  return { ...current, evaluation: result.evaluation, retryAnalysis: () => { cacheRef.current.delete(`${fen}|${multiPV}`); setRetry(value => value + 1); } };
 }

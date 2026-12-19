@@ -1,3 +1,4 @@
+/* eslint-disable testing-library/no-unnecessary-act, testing-library/no-render-in-setup -- Direct React DOM tests require act and render during setup. */
 import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { useChessGame } from "./useChessGame";

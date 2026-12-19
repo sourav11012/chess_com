@@ -40,7 +40,9 @@ Engine setup needs internet access; reviewing PGN files does not.
 
 - Dark mode is on by default.
   Use the sun/moon button next to **Import game** to switch themes; the app remembers your choice.
-- Click **Import game**, enter your Chess.com username, and choose a month and a completed game.
+- Click **Import game**, choose **JoJuGaMa** or **shubhamidekar** to load games, or enter another Chess.com username and click **Find games**.
+  Your last successfully searched username is remembered in this browser, including after a refresh.
+  Choose a month and a completed game to import.
   This uses Chess.com's public API, with no password or API key.
 - Alternatively, export a PGN from your [Chess.com game archive](https://www.chess.com/games/archive), then upload the file or paste its text into **PGN file or text**.
   Files can contain multiple standard chess games, up to 2 MB.
@@ -76,11 +78,14 @@ You can stop a review and resume it later without repeating completed ratings.
 The move review card explains the rating and lets you return to the position before the move.
 Ratings stay hidden during Practice.
 
-The engine compares its top continuation with a search restricted to the played move, from the same position and player's perspective.
-These are Stockfish estimates, using these evaluation-loss bands:
+The engine compares the top two continuations from the same position and player's perspective.
+It reuses completed analysis and only runs a separate restricted search when the played move is outside those continuations.
+These are Stockfish estimates, using these rules:
 
 | Rating | Rule |
 | --- | --- |
+| Brilliant | A near-best, non-losing material sacrifice confirmed by a deeper search |
+| Great | The crucial best move when the next-best alternative gives up a meaningful result |
 | Best | Matches Stockfish's first choice |
 | Excellent | Up to 0.25 pawns lost |
 | Good | Up to 0.75 pawns lost |
@@ -92,12 +97,20 @@ These are Stockfish estimates, using these evaluation-loss bands:
 Forced-mate transitions are handled separately, and shallow or incomplete searches remain **Unrated**.
 Retry an unrated move to let the engine search it again.
 The graph displays evaluations after the played moves, capped at eight pawns in either direction.
-Ratings are cached while the app is open and can change after a fresh review.
+Completed searches are cached in memory, and interactive requests run before pending whole-game review work.
+Best-move suggestions appear while the engine is still searching and may change before analysis finishes.
+Brilliant detection currently requires the opponent to accept a sacrifice on the next reply, with a material deficit still present after the player's response.
+Delayed sacrifices may keep an ordinary rating.
 Reviews evaluate positions independently and do not account for earlier repetition or clock pressure.
 Whole-game review can take a few minutes depending on game length and hardware.
 
 Chess.com's exact Brilliant, Great, and accuracy rules are not reproduced.
 Book labels need an opening database and are not included.
+
+Sound effects use freely reusable CC0 chess recordings for moves, captures, check, and game end.
+The sound button beside the theme button remembers whether sounds are enabled.
+Imports and fresh boards stay silent, and audio starts after a user interaction.
+Recording credits and license links are in [frontend/public/sounds/SOURCES.md](frontend/public/sounds/SOURCES.md).
 
 Practice currently checks Stockfish's first choice, so another equally strong move may ask you to try again.
 Chess.com imports support completed standard chess games, excluding Chess960 and other variants.

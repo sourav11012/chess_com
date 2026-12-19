@@ -19,12 +19,12 @@ export async function analyzePosition(fen) {
   return response.json();
 }
 
-export async function reviewMove(move, signal) {
+export async function reviewMove(move, signal, background = false) {
   let response;
   try {
     response = await fetch(`${API_URL}/review-move`, {
       method: "POST", headers: { "Content-Type": "application/json" }, signal,
-      body: JSON.stringify({ fen: move.before, move: `${move.from}${move.to}${move.promotion || ""}` }),
+      body: JSON.stringify({ fen: move.before, move: `${move.from}${move.to}${move.promotion || ""}`, background }),
     });
   } catch (error) {
     if (error.name === "AbortError") throw error;

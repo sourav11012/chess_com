@@ -57,6 +57,7 @@ test("reviews legal moves, including Black's move, using restricted-search resul
   const black = await response.json(); assert.equal(black.category, "best"); assert.equal(black.color, "b");
   response = await request({ fen: new Chess().fen(), move: "d2d4" });
   const alternative = await response.json(); assert.equal(alternative.category, "excellent"); assert.equal(alternative.bestSan, "e4"); assert.equal(alternative.san, "d4");
+  assert.equal((await request({ fen: new Chess().fen(), move: "e2e4", background: "yes" })).status, 400);
   assert.equal((await request({ fen: new Chess().fen(), move: "e2e5" })).status, 400);
   assert.equal((await request({ fen: new Chess().fen(), move: "e2e4\nquit" })).status, 400);
   assert.equal((await request({ fen: "invalid", move: "e2e4" })).status, 400);

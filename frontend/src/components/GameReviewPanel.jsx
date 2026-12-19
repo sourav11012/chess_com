@@ -71,6 +71,6 @@ export default function GameReviewPanel({ moves, reviews, currentIndex, isReview
       </div>)}
     </div>}
     {error && <p className="error-notice" role="alert">{error}</p>}
-    <p className="review-note">Move labels use evaluation loss. They may differ from Chess.com. A whole game can take a few minutes.</p>
+    <p className="review-note">Great marks a crucial best move. Brilliant marks a verified sacrifice. Labels are Stockfish estimates and may differ from Chess.com.</p>
   </section>;
 }

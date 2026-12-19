@@ -13,7 +13,9 @@ class StockfishManager extends EventEmitter {
     this.isReady = false;
     this.isAnalyzing = false;
     this.readyPromise = null;
-    this.queue = Promise.resolve();
+    this.pending = [];
+    this.running = false;
+    this.cache = new Map();
   }
 
   engineCommand() {
@@ -81,25 +83,73 @@ class StockfishManager extends EventEmitter {
   }
 
   analyze(fen, options = {}, onUpdate, signal) {
-    const run = this.queue.then(async () => {
+    if (signal?.aborted) return Promise.reject(new Error("Analysis cancelled"));
+    options = options || {};
+    try {
+      const chess = new Chess(fen);
+      fen = chess.fen();
+      const legalMoves = chess.moves({ verbose: true }).map(move => `${move.from}${move.to}${move.promotion || ""}`);
+      if (options.searchMoves && (!Array.isArray(options.searchMoves) || !options.searchMoves.length || options.searchMoves.some(move => !legalMoves.includes(move)))) {
+        throw new Error("Search moves must be legal moves in this position");
+      }
+      options = {
+        ...options,
+        depth: Number.isInteger(options.depth) ? Math.max(1, Math.min(30, options.depth)) : 20,
+        timeLimitMs: Number.isInteger(options.timeLimitMs) ? Math.max(100, Math.min(5000, options.timeLimitMs)) : 2500,
+        multiPV: Number.isInteger(options.multiPV) ? Math.max(1, Math.min(5, options.multiPV)) : 1,
+        searchMoves: options.searchMoves ? [...new Set(options.searchMoves)].sort() : undefined,
+      };
+    } catch (error) { return Promise.reject(error); }
+    const key = JSON.stringify([fen, options.depth, options.timeLimitMs, options.multiPV, options.searchMoves]);
+    const findCached = () => this.cache.get(key) || [...this.cache.values()].find(entry => entry.fen === fen
+      && JSON.stringify(entry.options.searchMoves) === JSON.stringify(options.searchMoves)
+      && entry.result.depth >= options.depth && entry.options.multiPV >= options.multiPV);
+    const run = async () => {
       if (signal?.aborted) throw new Error("Analysis cancelled");
+      const cached = findCached();
+      if (cached) {
+        const result = { ...cached.result, lines: cached.result.lines.slice(0, options.multiPV) };
+        onUpdate?.(result);
+        if (signal?.aborted) throw new Error("Analysis cancelled");
+        return result;
+      }
       await this.initialize();
       if (signal?.aborted) throw new Error("Analysis cancelled");
-      return this.search(fen, options || {}, onUpdate, signal);
+      const result = await this.search(fen, options, onUpdate, signal);
+      if (result.bestMove && (result.depth >= 8 || result.mate != null)) {
+        this.cache.set(key, { fen, options, result });
+        if (this.cache.size > 128) this.cache.delete(this.cache.keys().next().value);
+      }
+      return result;
+    };
+    if (findCached()) return run();
+    return new Promise((resolve, reject) => {
+      const task = { run, resolve, reject, priority: options.priority || 0, signal };
+      task.cancel = () => {
+        const index = this.pending.indexOf(task);
+        if (index >= 0) { this.pending.splice(index, 1); reject(new Error("Analysis cancelled")); }
+      };
+      this.pending.push(task);
+      signal?.addEventListener("abort", task.cancel, { once: true });
+      queueMicrotask(() => this.drainQueue());
     });
-    this.queue = run.catch(() => {});
-    return run;
+  }
+
+  async drainQueue() {
+    if (this.running) return;
+    this.running = true;
+    while (this.pending.length) {
+      this.pending.sort((a, b) => b.priority - a.priority);
+      const task = this.pending.shift();
+      task.signal?.removeEventListener("abort", task.cancel);
+      try { task.resolve(await task.run()); } catch (error) { task.reject(error); }
+    }
+    this.running = false;
   }
 
   search(fen, options, onUpdate, signal) {
-    const depth = Number.isInteger(options.depth) ? Math.max(1, Math.min(30, options.depth)) : 20;
-    const time = Number.isInteger(options.timeLimitMs) ? Math.max(100, Math.min(5000, options.timeLimitMs)) : 2500;
-    const multiPV = Number.isInteger(options.multiPV) ? Math.max(1, Math.min(5, options.multiPV)) : 1;
-    const legalMoves = new Chess(fen).moves({ verbose: true }).map(move => `${move.from}${move.to}${move.promotion || ""}`);
-    if (options.searchMoves && (!Array.isArray(options.searchMoves) || !options.searchMoves.length || options.searchMoves.some(move => !legalMoves.includes(move)))) {
-      throw new Error("Search moves must be legal moves in this position");
-    }
-    const lineCount = Math.max(1, Math.min(multiPV, new Set(options.searchMoves || legalMoves).size));
+    const { depth, timeLimitMs: time, multiPV } = options;
+    const lineCount = Math.max(1, Math.min(multiPV, options.searchMoves?.length || new Chess(fen).moves().length));
     return new Promise((resolve, reject) => {
       let analysis = { depth: 0, scoreCp: null, mate: null, pvLine: [], lines: [] };
       const groups = new Map();
@@ -152,6 +202,7 @@ class StockfishManager extends EventEmitter {
   close() {
     const engine = this.engine;
     this.engine = null; this.isReady = false; this.readyPromise = null;
+    this.cache.clear();
     if (engine) { engine.kill(); this.emit("engine-failure", new Error("Engine closed")); }
   }
 }

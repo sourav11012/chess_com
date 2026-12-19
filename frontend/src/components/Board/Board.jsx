@@ -1,4 +1,4 @@
-import {useRef, useState, useLayoutEffect} from "react";
+import {useRef} from "react";
 import PieceLayer from "./PieceLayer";
 import ArrowLayer from "./ArrowLayer";
 import SquareLayer from "./SquareLayer";

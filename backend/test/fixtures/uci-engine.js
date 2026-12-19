@@ -15,7 +15,7 @@ readline.createInterface({ input: process.stdin }).on("line", command => {
     process.stdout.write(`info depth 1 multipv 1 score cp 20 pv ${bestMove.slice(0, 2)}`);
     process.stdout.write(`${bestMove.slice(2)}\n`);
     for (let rank = 2; rank <= multiPV; rank++) process.stdout.write(`info depth 1 multipv ${rank} score cp ${20 - rank * 5} pv ${alternatives[rank - 1]}\n`);
-    if (multiPV > 1) process.stdout.write(`info depth 2 multipv 2 score cp 10 pv ${alternatives[1]}\n`);
+    if (multiPV > 1) process.stdout.write(`info depth 2 multipv 2 score mate 3 pv ${alternatives[1]}\n`);
     process.stdout.write(`info depth 2 multipv 1 score mate 3 pv ${bestMove}\n`);
     for (let rank = 3; rank <= multiPV; rank++) process.stdout.write(`info depth 2 multipv ${rank} score cp ${20 - rank * 5} pv ${alternatives[rank - 1]}\n`);
     if (multiPV > 1) process.stdout.write(`info depth 3 multipv 2 score cp 99 pv ${alternatives[1]}\n`);

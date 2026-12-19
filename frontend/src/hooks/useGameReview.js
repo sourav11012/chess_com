@@ -21,7 +21,7 @@ export function useGameReview(moves, currentIndex, enabled) {
 
   useEffect(() => {
     setIsLoading(false);
-    if (!enabled || isReviewing || !move || currentReview) return;
+    if (!enabled || !move || currentReview) return;
     const controller = new AbortController();
     setError("");
     const timer = setTimeout(async () => {
@@ -34,7 +34,7 @@ export function useGameReview(moves, currentIndex, enabled) {
       } finally { if (!controller.signal.aborted) setIsLoading(false); }
     }, 250);
     return () => { clearTimeout(timer); controller.abort(); };
-  }, [move, key, currentReview, enabled, isReviewing, retry, storeReview]);
+  }, [move, key, currentReview, enabled, retry, storeReview]);
 
   useEffect(() => () => controllerRef.current?.abort(), [moves, enabled]);
 
@@ -48,7 +48,7 @@ export function useGameReview(moves, currentIndex, enabled) {
         if (controller.signal.aborted) break;
         const key = moveKey(move);
         if (!cacheRef.current[key] || cacheRef.current[key].category === "unrated") {
-          const result = await reviewMove(move, controller.signal);
+          const result = await reviewMove(move, controller.signal, true);
           if (!controller.signal.aborted) storeReview(key, result);
         }
       }

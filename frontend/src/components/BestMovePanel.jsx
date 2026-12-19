@@ -19,12 +19,12 @@ export default function BestMovePanel({ bestMove, pvLine, lines = [], lineCount,
     <div className="best-move-summary" aria-busy={isAnalyzing}>
       <div className="best-move-row">
         <span className={best ? "best-move-san" : "best-move-placeholder"} title={best}>{best || "..."}</span>
-        <button className="secondary-button" disabled={!best || isAnalyzing} onClick={() => onPlay(bestMove)}>
+        <button className="secondary-button" disabled={!best} onClick={() => onPlay(bestMove)}>
           Play move
           <ArrowUpRight size={15} />
         </button>
       </div>
-      <button className="text-button" disabled={!best || isAnalyzing} aria-pressed={showBestMove} onClick={onToggle}>
+      <button className="text-button" disabled={!best} aria-pressed={showBestMove} onClick={onToggle}>
         {showBestMove ? <EyeOff size={15} /> : <Eye size={15} />}
         {showBestMove ? "Hide board hint" : "Show hint on board"}
       </button>
@@ -46,7 +46,7 @@ export default function BestMovePanel({ bestMove, pvLine, lines = [], lineCount,
           </summary>
           <div className="variation-expanded">
             <p>{moves.length ? moves.join(" ") : message}</p>
-            <button className="secondary-button" disabled={isAnalyzing || !moves.length} aria-label={moves.length ? `Play line ${index + 1}: ${moves[0]}` : `Line ${index + 1} unavailable`} onClick={() => onPlay(candidate.pvLine[0])}>
+            <button className="secondary-button" disabled={!moves.length} aria-label={moves.length ? `Play line ${index + 1}: ${moves[0]}` : `Line ${index + 1} unavailable`} onClick={() => onPlay(candidate.pvLine[0])}>
               Play this line
               <ArrowUpRight size={14} />
             </button>
@@ -54,6 +54,6 @@ export default function BestMovePanel({ bestMove, pvLine, lines = [], lineCount,
         </details>;
       })}
     </div>
-    <span className="variations-note" title={best ? undefined : message}>{best ? "Positive scores favor White. Expand a line to explore." : message}</span>
+    <span className="variations-note" title={best ? undefined : message}>{best ? isAnalyzing ? "Early suggestion. The engine is still checking." : "Positive scores favor White. Expand a line to explore." : message}</span>
   </section>;
 }

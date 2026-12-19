@@ -53,6 +53,8 @@ export function positionEvaluation(analysis, turn) {
 }
 
 export const MOVE_RATINGS = {
+  brilliant: { label: "Brilliant", symbol: "!!" },
+  great: { label: "Great", symbol: "!" },
   best: { label: "Best", symbol: "★" },
   excellent: { label: "Excellent", symbol: "!" },
   good: { label: "Good", symbol: "✓" },

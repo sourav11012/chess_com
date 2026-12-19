@@ -148,6 +148,68 @@ test("changing position closes the previous analysis and clears its best move", 
   expect(second.close).toHaveBeenCalled();
 });
 
+test("streamed suggestions can be shown and played before the final result", () => {
+  advance();
+  const stream = MockEventSource.instances.at(-1);
+  act(() => stream.onmessage({ data: JSON.stringify({ depth: 10, scoreCp: 25, pvLine: ["e2e4", "e7e5"], lines: [{ rank: 1, depth: 10, scoreCp: 25, pvLine: ["e2e4", "e7e5"] }] }) }));
+  expect(container.querySelector(".best-move-san").textContent).toBe("e4");
+  expect(container.querySelector(".variations-note").textContent).toContain("Early suggestion");
+  expect(container.querySelector(".best-move-summary").getAttribute("aria-busy")).toBe("true");
+  expect(button("Play move").disabled).toBe(false);
+  click(button("Show hint on board"));
+  expect(container.querySelector('[aria-label="Best move arrow"]')).not.toBeNull();
+  click(button("Play move"));
+  expect(container.querySelector("[data-square=e4] img")).not.toBeNull();
+  expect(stream.close).toHaveBeenCalled();
+  act(() => stream.result("d2d4"));
+  expect(container.querySelector(".best-move-san")).toBeNull();
+});
+
+test("sound effects can be muted from the analysis toolbar", () => {
+  const toggle = byLabel("Sound effects");
+  expect(toggle.getAttribute("aria-pressed")).toBe("true");
+  click(toggle);
+  expect(toggle.getAttribute("aria-pressed")).toBe("false");
+  expect(localStorage.getItem("chesslab.sound")).toBe("off");
+});
+
+test("revisiting a completed position reuses its analysis and line-count changes still search", () => {
+  advance(); finishAnalysis("e2e4");
+  click(byLabel("Next move")); advance(); finishAnalysis("e7e5");
+  const count = MockEventSource.instances.length;
+  click(byLabel("Previous move")); advance();
+  expect(MockEventSource.instances).toHaveLength(count);
+  expect(container.querySelector(".best-move-san").textContent).toBe("e4");
+  expect(container.querySelector(".best-move-summary").getAttribute("aria-busy")).toBe("false");
+  const select = container.querySelector('[aria-label="Engine line count"]');
+  act(() => { select.value = "2"; select.dispatchEvent(new Event("change", { bubbles: true })); });
+  advance();
+  expect(MockEventSource.instances).toHaveLength(count + 1);
+  expect(MockEventSource.instances.at(-1).url).toContain("multiPV=2");
+});
+
+test.each(["great", "brilliant"])("%s ratings reach the move review, board, history, and game counts", async category => {
+  global.fetch = jest.fn().mockImplementation(async (url, options) => mockReviewResponse(options, category));
+  click(byLabel("Next move"));
+  await act(async () => jest.advanceTimersByTime(300));
+  expect(container.querySelector(`.move-review-panel .rating-${category}`)).not.toBeNull();
+  expect(container.querySelector(`.board-move-rating .rating-${category}`)).not.toBeNull();
+  expect(container.querySelector(`.move-table .rating-${category}`)).not.toBeNull();
+  expect(container.querySelector(`.graph-point.rating-${category}`)).not.toBeNull();
+  expect(container.querySelector(`.review-player-counts .rating-${category}`).parentElement.textContent).toContain("1");
+});
+
+test("individual move reviews stay interactive while the game review runs in the background", async () => {
+  importPgn("1. e4 e5 2. Nf3 Nc6 *");
+  click(button("Review game"));
+  expect(JSON.parse(global.fetch.mock.calls[0][1].body).background).toBe(true);
+  click(byLabel("Last position"));
+  await act(async () => jest.advanceTimersByTime(300));
+  const requests = global.fetch.mock.calls.map(([, options]) => JSON.parse(options.body));
+  expect(requests.some(request => request.move === "b8c6" && request.background === false)).toBe(true);
+  await act(async () => button("Stop review").click());
+});
+
 test("both evaluation bars hold their score while a new move is being analyzed", () => {
   advance();
   const first = MockEventSource.instances.at(-1);
@@ -267,6 +329,60 @@ test("loads public Chess.com archives and imports the selected game", async () =
   expect(container.querySelector("dialog")).toBeNull();
   expect(container.textContent).toContain("Live Chess");
   expect(container.querySelectorAll(".move-table tbody tr")).toHaveLength(1);
+  click(button("Import game"));
+  expect(container.querySelector("#chess-username").value).toBe("sourav");
+  expect(localStorage.getItem("chesslab.username")).toBe("sourav");
+  act(() => root.unmount()); root = createRoot(container); act(() => root.render(<App />));
+  click(button("Import game"));
+  expect(container.querySelector("#chess-username").value).toBe("sourav");
+});
+
+test.each(["JoJuGaMa", "shubhamidekar"])("loads %s's games with one click and remembers the username", async name => {
+  const archive = `https://api.chess.com/pub/player/${name.toLowerCase()}/games/2025/01`;
+  global.fetch = jest.fn().mockImplementation(async url => ({ ok: true, json: async () => url.endsWith("archives") ? { archives: [archive] } : { games: [{ rules: "chess", white: { username: name }, black: { username: "Opponent" }, pgn: `[White "${name}"]\n[Black "Opponent"]\n\n1. e4 e5 *` }] } }));
+  click(button("Import game"));
+  expect(container.querySelector("#chess-username").value).toBe("JoJuGaMa");
+  expect(button("JoJuGaMa").type).toBe("button");
+  expect(button("shubhamidekar").type).toBe("button");
+  await act(async () => button(name).click());
+  expect(global.fetch).toHaveBeenCalledWith(`${archive.slice(0, -8)}/archives`, expect.any(Object));
+  expect(global.fetch).toHaveBeenCalledWith(archive, expect.any(Object));
+  expect(button(name).getAttribute("aria-pressed")).toBe("true");
+  expect(container.querySelector("#chess-username").value).toBe(name);
+  click(container.querySelector(".import-game"));
+  click(button("Import game"));
+  expect(container.querySelector("#chess-username").value).toBe(name);
+});
+
+test("changing usernames clears the previous account's games and a failed search preserves the saved username", async () => {
+  global.fetch = jest.fn().mockImplementation(async url => ({ ok: true, json: async () => url.endsWith("archives") ? { archives: ["https://api.chess.com/pub/player/jojugama/games/2025/01"] } : { games: [{ rules: "chess", white: { username: "JoJuGaMa" }, black: { username: "Opponent" }, pgn: "1. e4 e5 *" }] } }));
+  click(button("Import game"));
+  await act(async () => button("JoJuGaMa").click());
+  expect(container.querySelector("#archive-month")).not.toBeNull();
+  expect(container.querySelector(".import-game")).not.toBeNull();
+  setValue(container.querySelector("#chess-username"), "missing-user");
+  expect(container.querySelector("#archive-month")).toBeNull();
+  expect(container.querySelector(".import-game")).toBeNull();
+  global.fetch = jest.fn().mockResolvedValue({ ok: false, status: 404 });
+  await act(async () => button("Find games").click());
+  expect(container.querySelector("[role=alert]").textContent).toContain("not found");
+  expect(localStorage.getItem("chesslab.username")).toBe("JoJuGaMa");
+  click(byLabel("Close import")); click(button("Import game"));
+  expect(container.querySelector("#chess-username").value).toBe("JoJuGaMa");
+});
+
+test("default username choices and game loading work when browser storage is unavailable", async () => {
+  const read = jest.spyOn(Storage.prototype, "getItem").mockImplementation(() => { throw new Error("Storage unavailable"); });
+  const write = jest.spyOn(Storage.prototype, "setItem").mockImplementation(() => { throw new Error("Storage unavailable"); });
+  global.fetch = jest.fn().mockImplementation(async url => ({ ok: true, json: async () => url.endsWith("archives") ? { archives: ["https://api.chess.com/pub/player/shubhamidekar/games/2025/01"] } : { games: [] } }));
+  try {
+    click(button("Import game"));
+    expect(container.querySelector("#chess-username").value).toBe("JoJuGaMa");
+    await act(async () => button("shubhamidekar").click());
+    expect(container.querySelector("#chess-username").value).toBe("shubhamidekar");
+    expect(container.querySelector("[role=alert]")).toBeNull();
+    expect(container.querySelector("#archive-month")).not.toBeNull();
+  } finally { read.mockRestore(); write.mockRestore(); }
 });
 
 test("dragging on a flipped board moves to the correct square and suppresses the extra click", () => {

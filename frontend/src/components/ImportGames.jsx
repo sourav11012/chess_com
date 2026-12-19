@@ -3,6 +3,8 @@ import { Download, FileText, Upload, X, ChevronRight } from "lucide-react";
 import { parsePgnGames } from "../utils/chess";
 import { fetchArchives, fetchArchiveGames } from "../services/chessComService";
 
+const DEFAULT_USERNAMES = ["JoJuGaMa", "shubhamidekar"];
+
 function monthLabel(url) {
   const [year, month] = url.split("/").slice(-2);
   return new Date(Number(year), Number(month) - 1).toLocaleDateString(undefined, { month: "long", year: "numeric" });
@@ -12,7 +14,10 @@ export default function ImportGames({ onImport, onClose }) {
   const dialogRef = useRef(null);
   const requestRef = useRef(null);
   const [tab, setTab] = useState("chesscom");
-  const [username, setUsername] = useState("");
+  const [username, setUsername] = useState(() => {
+    try { return localStorage.getItem("chesslab.username") || DEFAULT_USERNAMES[0]; }
+    catch { return DEFAULT_USERNAMES[0]; }
+  });
   const [pgn, setPgn] = useState("");
   const [archives, setArchives] = useState([]);
   const [archive, setArchive] = useState("");
@@ -26,7 +31,13 @@ export default function ImportGames({ onImport, onClose }) {
     return () => requestRef.current?.abort();
   }, []);
 
-  async function loadChessCom(url) {
+  function changeUsername(name) {
+    requestRef.current?.abort();
+    setUsername(name); setArchives([]); setArchive(""); setGames([]);
+    setError(""); setBusy(false); setSearched(false);
+  }
+
+  async function loadChessCom(url, name = username) {
     requestRef.current?.abort();
     const controller = new AbortController();
     requestRef.current = controller;
@@ -37,7 +48,11 @@ export default function ImportGames({ onImport, onClose }) {
     try {
       let selected = url;
       if (!selected) {
-        const months = await fetchArchives(username, controller.signal);
+        setArchives([]);
+        setArchive("");
+        const months = await fetchArchives(name, controller.signal);
+        if (controller.signal.aborted) return;
+        try { localStorage.setItem("chesslab.username", name.trim()); } catch { /* Storage is optional. */ }
         setArchives(months);
         selected = months[0];
       }
@@ -105,8 +120,11 @@ export default function ImportGames({ onImport, onClose }) {
       {tab === "chesscom" ? (
         <form onSubmit={event => { event.preventDefault(); loadChessCom(); }}>
           <label htmlFor="chess-username">Chess.com username</label>
+          <div className="username-presets" role="group" aria-label="Quick usernames">
+            {DEFAULT_USERNAMES.map(name => <button key={name} type="button" className="secondary-button" disabled={busy} aria-pressed={username.toLowerCase() === name.toLowerCase()} onClick={() => { changeUsername(name); loadChessCom(undefined, name); }}>{name}</button>)}
+          </div>
           <div className="input-action">
-            <input id="chess-username" value={username} disabled={busy} onChange={event => setUsername(event.target.value)} placeholder="Your username" autoComplete="off" required maxLength={50} />
+            <input id="chess-username" value={username} disabled={busy} onChange={event => changeUsername(event.target.value)} placeholder="Your username" autoComplete="off" required maxLength={50} />
             <button className="primary-button" disabled={busy}>
               {busy ? "Loading..." : "Find games"}
               <ChevronRight size={16} />

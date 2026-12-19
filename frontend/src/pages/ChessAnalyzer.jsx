@@ -1,8 +1,9 @@
 import { useEffect, useLayoutEffect, useState } from "react";
-import { BookOpen, ChevronRight, Download, FileDown, FlaskConical, GraduationCap, HelpCircle, Lightbulb, Moon, MoveUpRight, Plus, RotateCcw, RotateCw, Sparkles, Sun, Target, Trophy, X } from "lucide-react";
+import { BookOpen, ChevronRight, Download, FileDown, FlaskConical, GraduationCap, HelpCircle, Lightbulb, Moon, MoveUpRight, Plus, RotateCcw, RotateCw, Sparkles, Sun, Target, Trophy, Volume2, VolumeX, X } from "lucide-react";
 import { useChessGame } from "../hooks/useChessGame";
 import { useLiveEval } from "../hooks/useLiveEval";
 import { useGameReview } from "../hooks/useGameReview";
+import { useChessSounds } from "../hooks/useChessSounds";
 import { DEMO_PGN, parsePgnGames, uciToSan } from "../utils/chess";
 import Board from "../components/Board";
 import Controls from "../components/Controls";
@@ -16,6 +17,7 @@ import GameReviewPanel from "../components/GameReviewPanel";
 
 export default function ChessAnalyzer() {
   const game = useChessGame();
+  const sound = useChessSounds(game);
   const [practice, setPractice] = useState(null);
   const [lineCount, setLineCount] = useState(3);
   const engine = useLiveEval(game.fen, !practice, lineCount);
@@ -202,6 +204,7 @@ export default function ChessAnalyzer() {
         <aside className="analysis-column" aria-label={practice ? "Practice feedback" : "Engine analysis"}>
           <div className="analysis-actions">
             <button className="icon-button" aria-label="How analysis works" onClick={() => setHelpOpen(true)}><HelpCircle size={19} /></button>
+            <button className="icon-button" aria-label="Sound effects" aria-pressed={sound.enabled} title={sound.enabled ? "Mute sound effects" : "Enable sound effects"} onClick={sound.toggle}>{sound.enabled ? <Volume2 size={19} /> : <VolumeX size={19} />}</button>
             <button className="icon-button theme-toggle" aria-label="Dark mode" aria-pressed={isDark} title={isDark ? "Switch to light mode" : "Switch to dark mode"} onClick={() => setIsDark(value => !value)}>{isDark ? <Sun size={19} /> : <Moon size={19} />}</button>
             <button className="primary-button import-trigger" onClick={() => setImportOpen(true)}>
               <Download size={17} />
